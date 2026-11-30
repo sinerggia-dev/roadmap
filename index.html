@@ -819,6 +819,27 @@
     background:var(--accent-btn);border:1px solid var(--accent-btn);color:#fff;
     font-size:13px;font-family:inherit;
   }
+  /* Sigilo. A mascara e um botao: clicar nela e o caminho natural de quem quer
+     ver, e procurar o cadeado na ponta da linha seria um passo a mais. */
+  .sigilo-mascara{
+    background:none;border:none;cursor:pointer;color:var(--text-dim);
+    font-size:13px;letter-spacing:2px;padding:2px 4px;font-family:inherit;
+  }
+  .sigilo-mascara:hover{color:var(--text-light);}
+  .sigilo-btn{
+    background:none;border:none;cursor:pointer;font-size:14px;padding:2px 6px;
+    color:var(--text-dim);font-family:inherit;border-radius:6px;
+  }
+  .sigilo-btn:hover:not(:disabled){background:var(--hover);}
+  .sigilo-btn:disabled{cursor:default;opacity:.5;}
+  .sigilo-btn.ligado{color:var(--text);}
+  #sigiloLockBtn{
+    background:var(--accent-light);border:1px solid var(--accent);border-radius:999px;
+    padding:4px 12px;font-size:11.5px;font-family:inherit;color:var(--accent-hover);
+    cursor:pointer;white-space:nowrap;
+  }
+  #sigiloLockBtn[hidden]{display:none;}
+  #sigiloLockBtn:hover{background:var(--hover);}
   #taskVazio{
     display:none;margin:18px 0;padding:18px 20px;border-radius:12px;
     background:var(--sidebar-bg);border:1px solid var(--sidebar-border);
@@ -1936,6 +1957,7 @@
         <div id="taskStatusRow">
           <button id="addTaskBtn">+ Nova tarefa</button>
           <span id="taskTotalBadge" class="task-total-badge"></span>
+          <button type="button" id="sigiloLockBtn" hidden></button>
           <div id="taskStatusPills"></div>
         </div>
         <div id="taskGroupBar" hidden>
@@ -4782,6 +4804,14 @@ function taskSearchHaystack(task){
     task.horario || "",
     task.resumo || "",
   ];
+  /* Trancado, o conteudo sai da busca. Senao bastava procurar uma palavra
+     secreta e ver a linha mascarada aparecer para confirmar que ela esta la. */
+  if (sigiloOculto(task)){
+    [0, 4, 7, 13].forEach(i => { partes[i] = ""; });   // titulo, links, nota, resumo
+  }
+  // O estado do cadeado entra na assinatura: sem isso, destrancar nao
+  // invalidaria o cache e a busca continuaria sem achar o que ja esta visivel.
+  partes.push(sigiloOculto(task) ? "1" : "0");
   // Assinatura barata: comparar catorze strings custa muito menos que remontar.
   const assinatura = partes.join("\u0000");
   const guardado = cacheBusca.get(task);
@@ -4922,6 +4952,8 @@ const ACOES_COM_SENHA = [
   { key: "layoutColunas",  label: "Esconder e restaurar colunas" },
   { key: "layoutBarra",    label: "Mover e esconder botões e filtros da barra" },
   { key: "ordemPaginas",   label: "Mudar a ordem das páginas na barra lateral" },
+  { key: "verSigiloso",    label: "Ver o conteúdo de itens sigilosos" },
+  { key: "marcarSigiloso", label: "Marcar e desmarcar item como sigiloso" },
 ];
 
 /* Ausente = exige. E o que faz quem nunca mexeu na lista continuar com a regra de
@@ -4985,13 +5017,14 @@ const TASK_COLUMNS_DEF = [
   { key: "documento", label: "Documento" },
   { key: "audio", label: "Áudio" },
   { key: "resumo", label: "Resumo" },
+  { key: "sigilo", label: "Sigilo" },
   { key: "attach", label: "Anexo" },
 ];
 const DEFAULT_COL_ORDER = TASK_COLUMNS_DEF.map(c => c.key);
 const DEFAULT_COL_WIDTHS = {
   title: 190, status: 130, priority: 110, dueDate: 130, horario: 100, company: 140, items: 80,
   createdAt: 150, statusChangedAt: 150, timer: 100, assignee: 150, links: 70, note: 70,
-  documento: 120, audio: 175, resumo: 110, attach: 120
+  documento: 120, audio: 175, resumo: 110, sigilo: 80, attach: 120
 };
 
 let taskColOrder = DEFAULT_COL_ORDER.slice();
@@ -5826,6 +5859,7 @@ function renderTasks(){
   else sorted.forEach(task => tbody.appendChild(renderTaskRow(task, assigneeOptions)));
   renderSelectAllHeaderCell(sorted);
   pintaTabelaVazia(content.tasks.length, sorted.length);
+  atualizaBotaoSigilo();
   // No celular os filtros ficam recolhidos: a contagem no botao e o unico
   // sinal de que algum esta ligado. Precisa acompanhar cada redesenho.
   if (typeof atualizaBotaoFiltros === "function") atualizaBotaoFiltros();
@@ -7464,6 +7498,115 @@ async function buscarResumoDaAtividade(task, botao, aoTerminar){
   }
 }
 
+/* ---------- Itens sigilosos ----------
+
+   ISTO ESCONDE DA TELA. Nao e criptografia: o texto continua legivel para quem
+   abrir o arquivo direto no OneDrive, e os anexos moram em pastas de la, fora
+   do alcance desta senha. A tela diz isso quando a pessoa marca o primeiro
+   item — confundir as duas coisas seria pior que nao ter protecao nenhuma. */
+
+/* Quais celulas somem. Empresa, responsavel, status e datas ficam: sem elas a
+   tabela vira uma parede de pontinhos e deixa de servir para trabalhar. */
+const COLUNAS_SIGILOSAS = ["title", "note", "links", "attach", "documento", "audio", "resumo"];
+const SIGILO_MINUTOS = 10;
+
+let sigiloLiberadoAte = 0;
+let sigiloRelogio = null;
+
+function sigiloDestrancado(){ return Date.now() < sigiloLiberadoAte; }
+function sigiloOculto(task){ return !!(task && task.sigiloso) && !sigiloDestrancado(); }
+
+function mascararCelula(td){
+  td.innerHTML = "";
+  const p = document.createElement("button");
+  p.type = "button";
+  p.className = "sigilo-mascara";
+  p.textContent = "\u2022\u2022\u2022\u2022\u2022\u2022";
+  p.title = "Conte\u00fado sigiloso \u2014 clique para ver";
+  p.addEventListener("click", (e) => { e.stopPropagation(); revelarSigilosos(); });
+  td.appendChild(p);
+}
+
+/* Libera TODOS de uma vez. Com cinco certificados na tela, pedir senha item a
+   item faria a pessoa desistir e marcar menos coisas — a protecao que incomoda
+   demais deixa de ser usada. */
+async function revelarSigilosos(){
+  if (sigiloDestrancado()) return;
+  if (!(await requestEditPassword("verSigiloso"))) return;
+  sigiloLiberadoAte = Date.now() + SIGILO_MINUTOS * 60 * 1000;
+  clearTimeout(sigiloRelogio);
+  // Tranca sozinho depois: proteger contra quem olha por cima nao adianta se
+  // basta a pessoa se levantar da mesa.
+  sigiloRelogio = setTimeout(() => { sigiloLiberadoAte = 0; renderTasks(); },
+                             SIGILO_MINUTOS * 60 * 1000 + 500);
+  renderTasks();
+}
+
+function trancarSigilosos(){
+  sigiloLiberadoAte = 0;
+  clearTimeout(sigiloRelogio);
+  renderTasks();
+}
+
+function atualizaBotaoSigilo(){
+  const btn = document.getElementById("sigiloLockBtn");
+  if (!btn) return;
+  btn.hidden = !sigiloDestrancado();
+  if (sigiloDestrancado()){
+    const faltam = Math.max(1, Math.round((sigiloLiberadoAte - Date.now()) / 60000));
+    btn.textContent = "\ud83d\udd13 Sigilosos \u00e0 vista (" + faltam + " min) \u2014 ocultar";
+  }
+}
+
+function buildSigiloCell(task){
+  const td = document.createElement("td");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "sigilo-btn" + (task.sigiloso ? " ligado" : "");
+
+  if (task.sigiloso && !sigiloDestrancado()){
+    btn.textContent = "\ud83d\udd12";
+    btn.title = "Sigiloso \u2014 clique para ver o conte\u00fado";
+    btn.addEventListener("click", () => revelarSigilosos());
+  } else if (task.sigiloso){
+    btn.textContent = "\ud83d\udd13";
+    btn.title = "Sigiloso, agora \u00e0 vista. Clique para desmarcar.";
+    btn.addEventListener("click", () => alternarSigilo(task, btn));
+  } else {
+    btn.textContent = "\u2013";
+    btn.title = canEdit ? "Marcar como sigiloso" : "N\u00e3o \u00e9 sigiloso";
+    btn.disabled = !canEdit;
+    btn.addEventListener("click", () => alternarSigilo(task, btn));
+  }
+  td.appendChild(btn);
+  return td;
+}
+
+async function alternarSigilo(task, btn){
+  if (!canEdit) return;
+  if (!(await requestEditPassword("marcarSigiloso"))) return;
+
+  if (!task.sigiloso){
+    /* O aviso vem na primeira marcacao, nao escondido numa ajuda: quem marca
+       precisa saber exatamente o que comprou. */
+    if (!(await perguntar(
+        "Marcar como sigiloso esconde o conte\u00fado desta linha na tela, e s\u00f3 " +
+        "mostra com senha.\n\n" +
+        "N\u00c3O protege o arquivo anexado nem o conte\u00fado para quem abrir a pasta " +
+        "do OneDrive direto \u2014 para isso, a permiss\u00e3o da pasta \u00e9 o caminho.\n\n" +
+        "Marcar assim mesmo?",
+        { titulo: "O que a senha protege", ok: "Marcar" }))) return;
+    task.sigiloso = true;
+  } else {
+    delete task.sigiloso;
+  }
+  scheduleSavePage(currentPageId);
+  renderTasks();
+}
+
+const btnTrancarSigilo = document.getElementById("sigiloLockBtn");
+if (btnTrancarSigilo) btnTrancarSigilo.addEventListener("click", trancarSigilosos);
+
 function buildResumoCell(task){
   const td = document.createElement("td");
   const wrap = document.createElement("div");
@@ -8322,6 +8465,7 @@ const TASK_CELL_BUILDERS = {
   documento: (task) => buildDocumentoCell(task),
   audio: (task) => buildAudioCell(task),
   resumo: (task) => buildResumoCell(task),
+  sigilo: (task) => buildSigiloCell(task),
   attach: (task) => buildAttachCell(task),
 };
 
@@ -8368,6 +8512,10 @@ function renderTaskRow(task, assigneeOptions){
     td.dataset.col = key;
     const def = TASK_COLUMNS_DEF.find(c => c.key === key);
     td.dataset.rotulo = (def && def.label) || key;
+    /* Mascarar AQUI, num lugar so. Dentro de cada construtor seria espalhar a
+       regra por sete funcoes, e a oitava nasceria desprotegida sem ninguem
+       notar. */
+    if (sigiloOculto(task) && COLUNAS_SIGILOSAS.indexOf(key) >= 0) mascararCelula(td);
     tr.appendChild(td);
   });
 

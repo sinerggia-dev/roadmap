@@ -22,7 +22,14 @@ globalThis.formatDateBR = (iso) => iso ? iso.split("-").reverse().join("/") : ""
 
 eval([
   src.match(/^const cacheBusca = new WeakMap\(\);$/m)[0].replace("const ", "globalThis."),
-  ex("normalizeForSearch"), ex("notaParaBusca"), ex("taskSearchHaystack"),
+  ex("normalizeForSearch"), ex("notaParaBusca"),
+  // A busca passou a consultar o cadeado: item sigiloso trancado nao entra no
+  // texto procuravel, senao bastaria procurar a palavra secreta e ver a linha
+  // mascarada aparecer para confirmar que ela esta la.
+  src.match(/^let sigiloLiberadoAte = .*$/m)[0].replace("let ", "globalThis."),
+  ex("sigiloDestrancado"), ex("sigiloOculto"),
+  "globalThis.sigiloOculto = sigiloOculto;",
+  ex("taskSearchHaystack"),
   "globalThis.taskSearchHaystack = taskSearchHaystack;",
   "globalThis.notaParaBusca = notaParaBusca;",
 ].join("\n"));
