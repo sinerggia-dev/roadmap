@@ -4807,7 +4807,9 @@ function taskSearchHaystack(task){
   /* Trancado, o conteudo sai da busca. Senao bastava procurar uma palavra
      secreta e ver a linha mascarada aparecer para confirmar que ela esta la. */
   if (sigiloOculto(task)){
-    [0, 4, 7, 13].forEach(i => { partes[i] = ""; });   // titulo, links, nota, resumo
+    // links, nota, nome do anexo e resumo. O TITULO FICA: tirar tambem ele
+    // fazia a linha sumir da lista a cada busca, o que parece perda de dados.
+    [4, 7, 8, 13].forEach(i => { partes[i] = ""; });
   }
   // O estado do cadeado entra na assinatura: sem isso, destrancar nao
   // invalidaria o cache e a busca continuaria sem achar o que ja esta visivel.
@@ -7505,9 +7507,19 @@ async function buscarResumoDaAtividade(task, botao, aoTerminar){
    do alcance desta senha. A tela diz isso quando a pessoa marca o primeiro
    item — confundir as duas coisas seria pior que nao ter protecao nenhuma. */
 
-/* Quais celulas somem. Empresa, responsavel, status e datas ficam: sem elas a
-   tabela vira uma parede de pontinhos e deixa de servir para trabalhar. */
-const COLUNAS_SIGILOSAS = ["title", "note", "links", "attach", "documento", "audio", "resumo"];
+/* Quais celulas somem.
+
+   O TITULO NAO ENTRA, e isso foi aprendido na pratica: mascarado, ele tambem
+   saia da busca, e com qualquer texto digitado em Buscar a linha DESAPARECIA
+   da lista — parecendo que o item tinha sumido. O titulo e a alca da linha;
+   sem ele nao ha como achar nem reconhecer o que esta protegido.
+
+   Se o proprio titulo for sigiloso, o caminho e renomea-lo: "Certificado -
+   Banco X" vira "Certificado 7", e o sigilo fica no conteudo.
+
+   Empresa, responsavel, status e datas tambem ficam: mascarar tudo vira uma
+   parede de pontinhos e a tabela deixa de servir para trabalhar. */
+const COLUNAS_SIGILOSAS = ["note", "links", "attach", "documento", "audio", "resumo"];
 const SIGILO_MINUTOS = 10;
 
 let sigiloLiberadoAte = 0;

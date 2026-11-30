@@ -53,12 +53,18 @@ ok("e há um relógio que tranca sozinho",
    /setTimeout\(\(\) => \{ sigiloLiberadoAte = 0; renderTasks\(\); \}/.test(src));
 
 /* ---- 2. o que some e o que fica ---- */
-["title", "note", "links", "attach", "documento", "audio", "resumo"].forEach(c => {
+["note", "links", "attach", "documento", "audio", "resumo"].forEach(c => {
   ok("a coluna " + c + " é mascarada", COLUNAS_SIGILOSAS.indexOf(c) >= 0);
 });
+// O TITULO NAO: mascarado, ele saia da busca junto, e com qualquer texto
+// digitado em Buscar a linha DESAPARECIA da lista — parecendo perda de dados.
+// Foi relatado em uso real, com dois certificados marcados.
+ok("o título NÃO é mascarado: é a alça da linha",
+   COLUNAS_SIGILOSAS.indexOf("title") < 0);
+ok("e o código explica por quê", /O TITULO NAO ENTRA/.test(src));
 // Mascarar tudo viraria uma parede de pontinhos e a tabela deixaria de servir
 // para trabalhar — aí ninguém usa o recurso.
-["company", "assignee", "status", "dueDate", "items"].forEach(c => {
+["company", "assignee", "status", "dueDate", "items", "title"].forEach(c => {
   ok("a coluna " + c + " continua visível", COLUNAS_SIGILOSAS.indexOf(c) < 0);
 });
 
@@ -66,6 +72,9 @@ ok("e há um relógio que tranca sozinho",
 const hay = ex("taskSearchHaystack");
 ok("o conteúdo sai do texto procurável enquanto trancado",
    /if \(sigiloOculto\(task\)\)\{/.test(hay));
+// A posição 0 é o título. Mantê-la é o que impede a linha de sumir da lista.
+ok("mas o título continua procurável, senão a linha some da lista",
+   /\[4, 7, 8, 13\]\.forEach/.test(hay));
 ok("e o código diz por quê", /palavra secreta|confirmar que ela esta la|bastava procurar/.test(hay));
 // Sem isto, destrancar não invalidaria o cache e a busca seguiria sem achar o
 // que já está à vista.
