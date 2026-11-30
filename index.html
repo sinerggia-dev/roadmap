@@ -1496,6 +1496,12 @@
   #adminPanel h2{margin:0 0 4px;font-size:18px;}
   #adminPanel .sub{color:var(--text-light);font-size:12px;margin-bottom:18px;}
   #adminPanel h3{font-size:13px;margin:18px 0 8px;color:var(--text-light);text-transform:uppercase;letter-spacing:.03em;}
+  /* Aviso de que a protecao nao e a que a pessoa pensa. Vermelho porque
+     protecao que se acredita ter e nao se tem e pior que nenhuma. */
+  #senhaSigiloEstado{font-size:12px;color:var(--text-light);margin:6px 0;}
+  #senhaSigiloEstado.alerta{color:var(--danger);font-weight:600;}
+  #senhaSigiloMsg{font-size:12px;color:var(--text-light);margin-top:6px;}
+  #senhaSigiloForm{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;}
   #adminCloseBtn{float:right;background:none;border:none;font-size:18px;cursor:pointer;color:var(--text-light);}
   .admin-user-row{
     display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--sidebar-border);font-size:13px;
@@ -2095,6 +2101,18 @@
       <button type="submit">Salvar senha</button>
     </form>
     <div id="senhaAcoesMsg"></div>
+
+    <h3 style="margin-top:20px">Senha dos itens sigilosos</h3>
+    <div class="sub">Separada da senha acima. A senha das ações é pedida o dia inteiro
+      para mover coluna, excluir tarefa, gravar áudio — quem edita o app a conhece.
+      Para esconder certificado ou contrato, use uma que só você saiba.</div>
+    <div id="senhaSigiloEstado"></div>
+    <form id="senhaSigiloForm">
+      <input type="password" id="senhaSigiloNova" placeholder="Senha do sigilo (mínimo 4 caracteres)" autocomplete="new-password">
+      <input type="password" id="senhaSigiloRepete" placeholder="Repita a senha do sigilo" autocomplete="new-password">
+      <button type="submit">Salvar senha do sigilo</button>
+    </form>
+    <div id="senhaSigiloMsg"></div>
 
     <div class="sub" style="margin-top:14px">Onde a senha é pedida. Desmarque o que não
       precisa de senha — as outras continuam protegidas.</div>
@@ -4980,6 +4998,43 @@ async function requestDeletePassword(alvo, acao){
   }
   return true;
 }
+/* ---------- Senha propria do sigilo ----------
+
+   A senha geral e pedida para mover coluna, excluir tarefa, gravar audio —
+   coisas do dia a dia, que quem edita o app conhece. Proteger certificado com
+   ela nao protege de ninguem.
+
+   Enquanto nenhuma senha de sigilo existir, vale a geral: quem ja marcou itens
+   nao pode ficar trancado para fora. Mas o painel avisa que e isso que esta
+   acontecendo. */
+function senhaSigiloDefinida(){
+  const cfg = usersData && usersData.senhaSigilo;
+  return !!(cfg && cfg.hash && cfg.sal);
+}
+
+async function senhaSigiloConfere(tentativa){
+  if (!senhaSigiloDefinida()) return await senhaAcoesConfere(tentativa);
+  try{
+    return (await hashDaSenha(tentativa, usersData.senhaSigilo.sal)) === usersData.senhaSigilo.hash;
+  }catch(e){
+    // Sem crypto.subtle nao da para conferir. Recusar e o lado seguro.
+    return false;
+  }
+}
+
+/* Mesma forma de requestEditPassword, mas conferindo contra a senha do sigilo.
+   A acao continua podendo ser desligada pelo administrador. */
+async function pedirSenhaDoSigilo(acao, motivo){
+  if (!exigeSenhaPara(acao)) return true;
+  const pass = await askPassword(motivo || "Digite a senha dos itens sigilosos");
+  if (pass === null) return false;
+  if (!(await senhaSigiloConfere(pass))){
+    avisar("Senha incorreta.");
+    return false;
+  }
+  return true;
+}
+
 async function requestEditPassword(acao){
   if (!exigeSenhaPara(acao)) return true;
   const pass = await askPassword("Digite a senha para confirmar a alteração");
@@ -7544,7 +7599,8 @@ function mascararCelula(td){
    demais deixa de ser usada. */
 async function revelarSigilosos(){
   if (sigiloDestrancado()) return;
-  if (!(await requestEditPassword("verSigiloso"))) return;
+  if (!(await pedirSenhaDoSigilo("verSigiloso",
+        "Senha dos itens sigilosos"))) return;
   sigiloLiberadoAte = Date.now() + SIGILO_MINUTOS * 60 * 1000;
   clearTimeout(sigiloRelogio);
   // Tranca sozinho depois: proteger contra quem olha por cima nao adianta se
@@ -7596,7 +7652,8 @@ function buildSigiloCell(task){
 
 async function alternarSigilo(task, btn){
   if (!canEdit) return;
-  if (!(await requestEditPassword("marcarSigiloso"))) return;
+  if (!(await pedirSenhaDoSigilo("marcarSigiloso",
+        "Senha dos itens sigilosos"))) return;
 
   if (!task.sigiloso){
     /* O aviso vem na primeira marcacao, nao escondido numa ajuda: quem marca
@@ -9945,7 +10002,11 @@ async function openAdminPanel(){
   document.getElementById("senhaAcoesRepete").value = "";
   document.getElementById("senhaAcoesMsg").textContent = "";
   document.getElementById("acoesSenhaMsg").textContent = "";
+  document.getElementById("senhaSigiloNova").value = "";
+  document.getElementById("senhaSigiloRepete").value = "";
+  document.getElementById("senhaSigiloMsg").textContent = "";
   pintaEstadoDaSenha();
+  pintaEstadoDaSenhaSigilo();
   renderAcoesComSenha();
   renderTaskColumnsMenu();
   renderAdminUserList();
@@ -9954,6 +10015,51 @@ async function openAdminPanel(){
    ja pode remover usuarios e ler os IDs do espaco — exigir a senha antiga so neste
    campo seria teatro, e criaria um jeito de o dono se trancar para fora do proprio
    espaco. */
+function pintaEstadoDaSenhaSigilo(){
+  const el = document.getElementById("senhaSigiloEstado");
+  if (!el) return;
+  if (senhaSigiloDefinida()){
+    el.className = "";
+    el.textContent = "Os itens sigilosos t\u00eam senha pr\u00f3pria.";
+  } else {
+    /* Vermelho de proposito: quem marcou um certificado acredita que ele esta
+       protegido por algo so seu. Enquanto nao estiver, precisa saber. */
+    el.className = "alerta";
+    el.textContent = "Ainda sem senha pr\u00f3pria \u2014 os itens sigilosos est\u00e3o usando a " +
+      "senha das a\u00e7\u00f5es, a mesma do dia a dia.";
+  }
+}
+
+async function salvarSenhaSigilo(ev){
+  ev.preventDefault();
+  const nova = document.getElementById("senhaSigiloNova").value;
+  const repete = document.getElementById("senhaSigiloRepete").value;
+  const msg = document.getElementById("senhaSigiloMsg");
+  const diz = (t) => { if (msg) msg.textContent = t; };
+
+  if (String(nova).length < 4) return diz("A senha precisa de pelo menos 4 caracteres.");
+  if (nova !== repete) return diz("As duas senhas n\u00e3o s\u00e3o iguais.");
+
+  diz("Salvando\u2026");
+  try{
+    const sal = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+      .map(b => b.toString(16).padStart(2, "0")).join("");
+    const hash = await hashDaSenha(nova, sal);
+    // Rele antes de gravar: outra aba pode ter mexido na lista nesse meio.
+    await loadUsers();
+    usersData.senhaSigilo = { sal: sal, hash: hash, trocada_em: new Date().toISOString() };
+    await putJsonByPath(USERS_FILENAME, usersData);
+    document.getElementById("senhaSigiloNova").value = "";
+    document.getElementById("senhaSigiloRepete").value = "";
+    pintaEstadoDaSenhaSigilo();
+    // Quem estava vendo os sigilosos com a senha antiga volta a ficar de fora.
+    if (typeof trancarSigilosos === "function") trancarSigilosos();
+    diz("Senha do sigilo definida. Os itens sigilosos voltaram a ficar escondidos.");
+  }catch(e){
+    diz("N\u00e3o consegui salvar: " + (e && e.message ? e.message : e));
+  }
+}
+
 async function salvarSenhaAcoes(ev){
   ev.preventDefault();
   const nova = document.getElementById("senhaAcoesNova").value;
@@ -10031,6 +10137,7 @@ function pintaEstadoDaSenha(){
 }
 
 document.getElementById("senhaAcoesForm").addEventListener("submit", salvarSenhaAcoes);
+document.getElementById("senhaSigiloForm").addEventListener("submit", salvarSenhaSigilo);
 
 function closeAdminPanel(){
   document.getElementById("adminOverlay").classList.remove("visible");

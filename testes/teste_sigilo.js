@@ -95,8 +95,8 @@ ok("e a máscara é clicável, para revelar dali mesmo",
 
 /* ---- 5. revelar ---- */
 const rev = ex("revelarSigilosos", "async function ");
-ok("revelar pede senha pela ação própria",
-   /requestEditPassword\("verSigiloso"\)/.test(rev));
+ok("revelar pede a SENHA DO SIGILO, nao a geral",
+   /pedirSenhaDoSigilo\("verSigiloso"/.test(rev));
 ok("e libera todos de uma vez", /sigiloLiberadoAte = Date\.now\(\)/.test(rev));
 // O comentario fica ACIMA da funcao, entao a busca e no arquivo inteiro.
 ok("o código explica por que não é item a item",
@@ -109,8 +109,8 @@ ok("e a tela avisa enquanto está destrancado, com os minutos restantes",
 
 /* ---- 6. marcar, e a honestidade sobre o limite ---- */
 const alt = ex("alternarSigilo", "async function ");
-ok("marcar pede senha pela ação própria",
-   /requestEditPassword\("marcarSigiloso"\)/.test(alt));
+ok("marcar pede a SENHA DO SIGILO, nao a geral",
+   /pedirSenhaDoSigilo\("marcarSigiloso"/.test(alt));
 ok("ao marcar, a tela diz que NÃO protege o anexo",
    /N\\u00c3O protege o arquivo anexado/.test(alt));
 ok("e diz que não protege quem abre a pasta do OneDrive",
@@ -127,6 +127,38 @@ ok("ver sigiloso é configurável",
 ok("marcar sigiloso também",
    /\{ key: "marcarSigiloso", label: "Marcar e desmarcar item como sigiloso" \}/.test(src));
 ok("a coluna existe na tabela", /\{ key: "sigilo", label: "Sigilo" \}/.test(src));
+
+/* ---- 8. a senha propria do sigilo ----
+   A senha geral e pedida o dia inteiro para mover coluna, excluir tarefa,
+   gravar audio — quem edita o app a conhece. Proteger certificado com ela nao
+   protege de ninguem. */
+const confere = ex("senhaSigiloConfere", "async function ");
+const pedir = ex("pedirSenhaDoSigilo", "async function ");
+
+ok("ha uma senha de sigilo separada", /function senhaSigiloDefinida/.test(src));
+ok("guardada como hash com sal, nunca em texto",
+   /hashDaSenha\(tentativa, usersData\.senhaSigilo\.sal\)/.test(confere));
+// Sem isto, quem ja marcou itens ficaria trancado para fora ao atualizar o app.
+ok("enquanto nao houver uma, vale a senha geral",
+   /if \(!senhaSigiloDefinida\(\)\) return await senhaAcoesConfere\(tentativa\)/.test(confere));
+ok("mas o painel avisa, em vermelho, que e isso que esta valendo",
+   /Ainda sem senha pr/.test(src) && /senhaSigiloEstado\.alerta\{color:var\(--danger\)/.test(src));
+ok("sem crypto, recusa em vez de deixar passar",
+   /catch\(e\)\{[\s\S]{0,160}return false;/.test(confere));
+ok("a acao continua podendo ser desligada pelo administrador",
+   /if \(!exigeSenhaPara\(acao\)\) return true;/.test(pedir));
+ok("senha errada avisa e nao libera",
+   /avisar\("Senha incorreta\."\)/.test(pedir) && /return false;/.test(pedir));
+
+const salvar = ex("salvarSenhaSigilo", "async function ");
+ok("a senha nova exige o minimo e a repeticao",
+   /length < 4/.test(salvar) && /nova !== repete/.test(salvar));
+ok("rele a lista antes de gravar, por causa de outra aba",
+   /await loadUsers\(\)/.test(salvar));
+// Trocar a senha com os itens a vista deixaria quem estava olhando continuar
+// olhando ate o prazo acabar.
+ok("ao trocar a senha, os sigilosos voltam a ficar escondidos",
+   /trancarSigilosos\(\)/.test(salvar));
 
 let n = 0;
 console.log("");
